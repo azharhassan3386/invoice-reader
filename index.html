@@ -1,0 +1,123 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invoice Reader</title>
+<style>
+  body { font: 16px/1.5 "Segoe UI", sans-serif; background: #e9eef0; color: #17262b; margin: 0; }
+  main { max-width: 760px; margin: auto; padding: 24px 16px; }
+  section { background: #fff; border-top: 3px dashed #0f6b62; padding: 16px; margin-bottom: 16px; }
+  input, select, button { font: inherit; padding: 8px; margin: 4px 4px 4px 0; }
+  button { background: #0f6b62; color: #fff; border: 0; cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { text-align: left; padding: 6px; border-bottom: 1px dashed #b8c6ca; }
+  .wide { overflow-x: auto; }
+  #message { min-height: 24px; font-weight: 600; }
+</style>
+<main>
+  <h1>Invoice Reader</h1>
+  <p id="message" role="status"></p>
+  <section id="auth">
+    <input id="username" placeholder="Username">
+    <input id="password" type="password" placeholder="Password (8+)">
+    <button id="login">Login</button>
+    <button id="register">Account banayein</button>
+  </section>
+  <div id="app" hidden>
+    <section>
+      <input id="file" type="file" accept=".jpg,.jpeg,.png,.pdf">
+      <select id="category">
+        <option>Ration</option><option>Bijli</option><option>Petrol</option><option>Other</option>
+      </select>
+      <button id="upload">Bill upload karein</button>
+    </section>
+    <section>
+      <input id="vendor" placeholder="Dukaan ka naam">
+      <input id="month" type="month">
+      <button id="search">Search</button>
+      <button id="export">Excel download</button>
+      <div class="wide"><table id="bills"></table></div>
+    </section>
+    <section><h2>Mahana report</h2><div class="wide"><table id="report"></table></div></section>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let token = "";
+const say = text => $("message").textContent = text;
+
+async function api(path, options = {}) {
+  options.headers = { ...options.headers, ...(token && { Authorization: "Bearer " + token }) };
+  const response = await fetch(path, options);
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    say(typeof error.detail === "string" ? error.detail : "Input check karein (error " + response.status + ")");
+    throw new Error(response.status);
+  }
+  return response;
+}
+
+function fill(table, headings, rows) {
+  table.replaceChildren();
+  for (const values of [headings, ...rows]) {
+    const row = table.insertRow();
+    for (const value of values) row.insertCell().append(value ?? "-");
+  }
+}
+
+async function load() {
+  const query = new URLSearchParams({ vendor: $("vendor").value, month: $("month").value });
+  const bills = await (await api("/invoices?" + query)).json();
+  fill($("bills"), ["Dukaan", "Tareekh", "Total", "Category", ""], bills.map(bill => {
+    const button = document.createElement("button");
+    button.textContent = "Delete";
+    button.onclick = async () => {
+      if (!confirm("Yeh bill delete karein?")) return;
+      await api("/invoices/" + bill.id, { method: "DELETE" });
+      say("Bill delete ho gaya");
+      load();
+    };
+    return [bill.vendor, bill.date, bill.total, bill.category, button];
+  }));
+  const report = await (await api("/report")).json();
+  fill($("report"), ["Mahina", "Bills", "Total"],
+       report.map(r => [r.month ?? "Tareekh nahi", r.bills, r.total]));
+}
+
+async function account(path) {
+  const response = await api(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: $("username").value, password: $("password").value })
+  });
+  return response.json();
+}
+
+$("register").onclick = async () => {
+  await account("/register");
+  say("Account ban gaya, ab Login dabayein");
+};
+$("login").onclick = async () => {
+  token = (await account("/login")).token;
+  $("auth").hidden = true;
+  $("app").hidden = false;
+  say("");
+  load();
+};
+$("upload").onclick = async () => {
+  if (!$("file").files[0]) return say("Pehle file chunein");
+  const body = new FormData();
+  body.append("file", $("file").files[0]);
+  body.append("category", $("category").value);
+  say("Bill parha ja raha hai...");
+  await api("/invoices", { method: "POST", body });
+  say("Bill save ho gaya");
+  load();
+};
+$("search").onclick = load;
+$("export").onclick = async () => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(await (await api("/export")).blob());
+  link.download = "bills.xlsx";
+  link.click();
+};
+</script>

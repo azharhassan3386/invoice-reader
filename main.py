@@ -5,14 +5,28 @@ import re
 import pytesseract
 from fastapi import FastAPI, HTTPException, UploadFile
 from PIL import Image
+from pydantic import BaseModel
 
-from database import find_invoice, init_db, list_invoices, save_invoice
+from database import (
+    delete_invoice,
+    find_invoice,
+    init_db,
+    list_invoices,
+    save_invoice,
+    update_invoice,
+)
 
 pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 
 app = FastAPI(title="Invoice Reader")
 ALLOWED = {"image/jpeg", "image/png"}
 init_db()
+
+
+class InvoiceUpdate(BaseModel):
+    vendor: str | None = None
+    date: str | None = None
+    total: float | None = None
 
 
 def parse_invoice(text: str):
@@ -48,3 +62,20 @@ def upload_invoice(file: UploadFile):
 @app.get("/invoices")
 def get_invoices():
     return list_invoices()
+
+
+@app.patch("/invoices/{invoice_id}")
+def edit_invoice(invoice_id: int, update: InvoiceUpdate):
+    changes = update.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(400, "Koi tabdeeli nahi bheji")
+    if not update_invoice(invoice_id, changes):
+        raise HTTPException(404, "Bill nahi mila")
+    return {"message": "Bill update ho gaya"}
+
+
+@app.delete("/invoices/{invoice_id}")
+def remove_invoice(invoice_id: int):
+    if not delete_invoice(invoice_id):
+        raise HTTPException(404, "Bill nahi mila")
+    return {"message": "Bill delete ho gaya"}

@@ -36,3 +36,20 @@ def list_invoices():
         con.row_factory = sqlite3.Row
         rows = con.execute("SELECT id, filename, vendor, date, total FROM invoices")
         return [dict(row) for row in rows]
+
+
+def update_invoice(invoice_id, changes):
+    # column ke naam sirf InvoiceUpdate model se aate hain
+    columns = ", ".join(f"{name} = ?" for name in changes)
+    with closing(sqlite3.connect(DB)) as con, con:
+        cur = con.execute(
+            f"UPDATE invoices SET {columns} WHERE id = ?",
+            (*changes.values(), invoice_id),
+        )
+        return cur.rowcount > 0
+
+
+def delete_invoice(invoice_id):
+    with closing(sqlite3.connect(DB)) as con, con:
+        cur = con.execute("DELETE FROM invoices WHERE id = ?", (invoice_id,))
+        return cur.rowcount > 0

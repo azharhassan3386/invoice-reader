@@ -1,9 +1,11 @@
 import hashlib
 import hmac
 import io
+import os
 import re
 import secrets
 import sqlite3
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -19,12 +21,16 @@ from pydantic import BaseModel, Field, field_validator
 import database
 from database import FIELDS, run
 
-pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+pytesseract.pytesseract.tesseract_cmd = os.getenv(
+    "TESSERACT_CMD", r"C:\Program Files\Tesseract-OCR\tesseract.exe")
 
 app = FastAPI(title="Invoice Reader")
 bearer = HTTPBearer()
 ALLOWED = {"image/jpeg", "image/png", "application/pdf"}
 MAX_SIZE = 5 * 1024 * 1024
+MAX_SIDE = 3000  # PDF page ki sab se lambi side (pixels)
+MAX_PIXELS = 12_000_000  # OCR wali tasveer ki had
+TOKEN_LIFE = 24 * 60 * 60  # 1 din
 database.init_db()
 
 
@@ -67,15 +73,29 @@ def login(account: Account):
     ):
         raise HTTPException(401, "Username ya password ghalat hai")
     token = secrets.token_urlsafe(32)
-    run("INSERT INTO tokens VALUES (?, ?)", (token, rows[0]["id"]))
+    run("DELETE FROM sessions WHERE created < ?", (time.time() - TOKEN_LIFE,))
+    run("INSERT INTO sessions VALUES (?, ?, ?)", (token, rows[0]["id"], time.time()))
     return {"token": token}
 
 
 def current_user(auth: HTTPAuthorizationCredentials = Depends(bearer)):
-    rows = run("SELECT user_id FROM tokens WHERE token = ?", (auth.credentials,))[0]
+    rows = run("SELECT user_id FROM sessions WHERE token = ? AND created >= ?",
+               (auth.credentials, time.time() - TOKEN_LIFE))[0]
     if not rows:
         raise HTTPException(401, "Dobara login karein")
     return rows[0]["user_id"]
+
+
+@app.post("/logout")
+def logout(auth: HTTPAuthorizationCredentials = Depends(bearer)):
+    run("DELETE FROM sessions WHERE token = ?", (auth.credentials,))
+    return {"message": "Logout ho gaya"}
+
+
+def render_page(page):
+    """Bare safhe ko chhota render karta hai, taake memory na bhare."""
+    scale = min(2.5, MAX_SIDE / max(page.get_size()))
+    return page.render(scale=scale).to_pil()
 
 
 # ---------- OCR ----------
@@ -83,9 +103,11 @@ def read_text(content, kind):
     try:
         if kind == "application/pdf":
             pdf = pypdfium2.PdfDocument(content)
-            pages = [pdf[i].render(scale=2.5).to_pil() for i in range(min(len(pdf), 3))]
+            pages = [render_page(pdf[i]) for i in range(min(len(pdf), 3))]
         else:
             image = Image.open(io.BytesIO(content))
+            if image.width * image.height > 40_000_000:
+                raise HTTPException(400, "Photo ke pixels bohot zyada hain")
             image.load()
             pages = [image]
     except (OSError, ValueError, pypdfium2.PdfiumError, Image.DecompressionBombError):
@@ -93,7 +115,11 @@ def read_text(content, kind):
     texts = []
     for page in pages:
         page = ImageOps.exif_transpose(page).convert("L")
-        if page.width < 1500:
+        pixels = page.width * page.height
+        if pixels > MAX_PIXELS:
+            ratio = (MAX_PIXELS / pixels) ** 0.5
+            page = page.resize((max(1, int(page.width * ratio)), max(1, int(page.height * ratio))))
+        elif page.width < 1500 and pixels * 4 <= MAX_PIXELS:
             page = page.resize((page.width * 2, page.height * 2))
         texts.append(pytesseract.image_to_string(ImageOps.autocontrast(page)))
     return "\n".join(texts)

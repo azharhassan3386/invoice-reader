@@ -53,3 +53,18 @@ def test_users_are_separate(client):
     upload(client, ali)
     assert client.get("/invoices", headers=sara).json() == []
     assert client.delete("/invoices/1", headers=sara).status_code == 404
+
+
+def test_huge_pdf_page_is_capped():
+    pdf = main.pypdfium2.PdfDocument.new()
+    pdf.new_page(14400, 14400)
+    assert max(main.render_page(pdf[0]).size) <= main.MAX_SIDE + 1
+
+
+def test_logout_and_expiry(client, monkeypatch):
+    ali = login(client, "ali")
+    client.post("/logout", headers=ali)
+    assert client.get("/invoices", headers=ali).status_code == 401
+    ali = login(client, "ali")
+    monkeypatch.setattr(main, "TOKEN_LIFE", -1)
+    assert client.get("/invoices", headers=ali).status_code == 401

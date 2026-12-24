@@ -17,7 +17,8 @@ def run(sql, params=()):
 def init_db():
     run("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, "
         "username TEXT UNIQUE, salt BLOB, password BLOB)")
-    run("CREATE TABLE IF NOT EXISTS tokens (token TEXT PRIMARY KEY, user_id INTEGER)")
+    run("CREATE TABLE IF NOT EXISTS sessions "
+        "(token TEXT PRIMARY KEY, user_id INTEGER, created REAL)")
     run("CREATE TABLE IF NOT EXISTS bills (id INTEGER PRIMARY KEY, user_id INTEGER, "
         "file_hash TEXT, filename TEXT, vendor TEXT, date TEXT, total REAL, "
         "category TEXT, UNIQUE(user_id, file_hash))")

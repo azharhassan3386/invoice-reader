@@ -35,6 +35,7 @@
       <input id="month" type="month">
       <button id="search">Search</button>
       <button id="export">Excel download</button>
+      <button id="logout">Logout</button>
       <div class="wide"><table id="bills"></table></div>
     </section>
     <section><h2>Mahana report</h2><div class="wide"><table id="report"></table></div></section>
@@ -114,6 +115,10 @@ $("upload").onclick = async () => {
   load();
 };
 $("search").onclick = load;
+$("logout").onclick = async () => {
+  await api("/logout", { method: "POST" });
+  location.reload();
+};
 $("export").onclick = async () => {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(await (await api("/export")).blob());
